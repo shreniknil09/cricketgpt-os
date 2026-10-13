@@ -166,6 +166,7 @@ class TeamState:
 
         self.matches = 0
         self.wins = 0
+        self.decisive_matches = 0
 
         self.recent_results = deque(
             maxlen=RECENT_MATCHES
@@ -584,11 +585,7 @@ def process_match(
     if not team1 or not team2:
         return None
 
-    if winner not in (
-        team1,
-        team2,
-    ):
-        return None
+    has_valid_winner = winner in (team1, team2)
 
     # ========================================================
     # PRE-MATCH PLAYER SNAPSHOT
@@ -723,22 +720,22 @@ def process_match(
             round(
                 safe_divide(
                     team1_state.wins,
-                    team1_state.matches,
+                    team1_state.decisive_matches,
                 ),
                 4,
             )
-            if team1_state.matches
+            if team1_state.decisive_matches
             else 0.5,
 
         "team2_win_rate":
             round(
                 safe_divide(
                     team2_state.wins,
-                    team2_state.matches,
+                    team2_state.decisive_matches,
                 ),
                 4,
             )
-            if team2_state.matches
+            if team2_state.decisive_matches
             else 0.5,
 
         "team1_players":
@@ -759,32 +756,24 @@ def process_match(
         player_states[player].matches += 1
 
     team1_state.matches += 1
-
     team2_state.matches += 1
 
-    team1_won = (
-        winner == team1
-    )
+    if has_valid_winner:
+        team1_state.decisive_matches += 1
+        team2_state.decisive_matches += 1
 
-    team1_state.wins += (
-        1
-        if team1_won
-        else 0
-    )
+        team1_won = winner == team1
+        team2_won = winner == team2
 
-    team2_state.wins += (
-        0
-        if team1_won
-        else 1
-    )
+        team1_state.wins += int(team1_won)
+        team2_state.wins += int(team2_won)
 
-    team1_state.recent_results.append(
-        1 if team1_won else 0
-    )
-
-    team2_state.recent_results.append(
-        0 if team1_won else 1
-    )
+        team1_state.recent_results.append(
+            1 if team1_won else 0
+        )
+        team2_state.recent_results.append(
+            1 if team2_won else 0
+        )
 
     # ========================================================
     # Process innings
@@ -794,6 +783,10 @@ def process_match(
         "innings",
         [],
     ):
+
+        # Super Overs are tie-breakers, not ordinary player-match history.
+        if innings.get("super_over", False):
+            continue
 
         team = innings.get(
             "team"
@@ -921,7 +914,7 @@ def process_match(
                     ]
                 )
 
-    return record
+    return record if has_valid_winner else None
 
 
 # ============================================================
@@ -931,182 +924,48 @@ def process_match(
 def build_player_phase_features(
     matches,
 ):
+    from copy import deepcopy
+    from itertools import groupby
 
-    player_states = defaultdict(
-        PlayerState
-    )
-
-    team_states = defaultdict(
-        TeamState
-    )
-
+    player_states = defaultdict(PlayerState)
+    team_states = defaultdict(TeamState)
     records = []
 
     matches = sorted(
         matches,
         key=lambda match: (
-            match.get(
-                "match_date",
-                "",
-            ),
-            str(
-                match.get(
-                    "match_id",
-                    "",
-                )
-            ),
+            match.get("match_date", ""),
+            str(match.get("match_id", "")),
         ),
     )
 
-    for match in matches:
+    # All matches on the same date use the state from before that date.
+    for _, same_day_iter in groupby(
+        matches,
+        key=lambda match: match.get("match_date", ""),
+    ):
+        same_day_matches = list(same_day_iter)
 
-        record = process_match(
-            match,
-            player_states,
-            team_states,
-        )
+        # First pass: build records from independent copies of the
+        # pre-date state. No match from this date can affect another
+        # match's features.
+        for match in same_day_matches:
+            record = process_match(
+                match,
+                deepcopy(player_states),
+                deepcopy(team_states),
+            )
 
-        if record is not None:
+            if record is not None:
+                records.append(record)
 
-            records.append(
-                record
+        # Second pass: update the real historical state only after
+        # every match on this date has had its pre-date snapshot.
+        for match in same_day_matches:
+            process_match(
+                match,
+                player_states,
+                team_states,
             )
 
     return records
-
-
-# ============================================================
-# Main Test
-# ============================================================
-
-if __name__ == "__main__":
-
-    print(
-        "Loading rich match data..."
-    )
-
-    matches = (
-        extract_all_rich_matches()
-    )
-
-    print(
-        f"Matches loaded: "
-        f"{len(matches)}"
-    )
-
-    print(
-        "Building player and phase features..."
-    )
-
-    records = (
-        build_player_phase_features(
-            matches
-        )
-    )
-
-    print(
-        f"Feature records: "
-        f"{len(records)}"
-    )
-
-    if records:
-
-        first = records[0]
-
-        print()
-        print(
-            "=========================================="
-        )
-
-        print(
-            "PLAYER + PHASE FEATURE TEST"
-        )
-
-        print(
-            "=========================================="
-        )
-
-        print(
-            f"Match: "
-            f"{first['team1']} vs "
-            f"{first['team2']}"
-        )
-
-        print(
-            f"Date: "
-            f"{first['match_date']}"
-        )
-
-        print(
-            f"Team 1 players: "
-            f"{len(first['team1_players'])}"
-        )
-
-        print(
-            f"Team 2 players: "
-            f"{len(first['team2_players'])}"
-        )
-
-        if first["team1_players"]:
-
-            player = next(
-                iter(
-                    first[
-                        "team1_players"
-                    ]
-                )
-            )
-
-            print()
-            print(
-                f"Example player: "
-                f"{player}"
-            )
-
-            print(
-                "Pre-match batting:"
-            )
-
-            print(
-                first[
-                    "team1_players"
-                ][player][
-                    "batting"
-                ]
-            )
-
-            print(
-                "Pre-match bowling:"
-            )
-
-            print(
-                first[
-                    "team1_players"
-                ][player][
-                    "bowling"
-                ]
-            )
-
-            print(
-                "Phase batting:"
-            )
-
-            print(
-                first[
-                    "team1_players"
-                ][player][
-                    "batting_phase"
-                ]
-            )
-
-            print(
-                "Phase bowling:"
-            )
-
-            print(
-                first[
-                    "team1_players"
-                ][player][
-                    "bowling_phase"
-                ]
-            )
