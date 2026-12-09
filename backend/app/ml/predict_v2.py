@@ -3,6 +3,7 @@ import math
 from pathlib import Path
 
 import joblib
+import numpy as np
 import pandas as pd
 
 
@@ -14,9 +15,16 @@ ARTIFACT_DIR = (
 )
 MODEL_PATH = ARTIFACT_DIR / "model_v2.joblib"
 METADATA_PATH = ARTIFACT_DIR / "metadata_v2.json"
+PLAYER_FEATURES_PATH = (
+    Path(__file__).resolve().parent.parent
+    / "data"
+    / "ml"
+    / "player_match_features_v1.csv"
+)
 
 _cached_model = None
 _cached_metadata = None
+_cached_player_snapshots = None
 
 
 def load_v2_artifacts():
@@ -36,10 +44,34 @@ def load_v2_artifacts():
     return _cached_model, _cached_metadata
 
 
+def load_latest_player_snapshots() -> dict[str, dict[str, float]]:
+    """Load each player's latest pre-match feature vector from player_match_features_v1.csv."""
+    global _cached_player_snapshots
+    if _cached_player_snapshots is not None:
+        return _cached_player_snapshots
+
+    if not PLAYER_FEATURES_PATH.exists():
+        raise FileNotFoundError(f"Player feature store not found: {PLAYER_FEATURES_PATH}")
+
+    _, metadata = load_v2_artifacts()
+    base_cols = [c[len("diff_mean_"):] for c in metadata["feature_columns"]]
+
+    df = pd.read_csv(PLAYER_FEATURES_PATH, usecols=["match_date", "match_id", "player_name"] + base_cols)
+    df = df.sort_values(["match_date", "match_id"]).drop_duplicates(subset=["player_name"], keep="last")
+
+    snapshots = {}
+    for _, row in df.iterrows():
+        snapshots[row["player_name"]] = {col: float(row[col]) for col in base_cols}
+
+    _cached_player_snapshots = snapshots
+    return _cached_player_snapshots
+
+
 def clear_v2_cache():
-    global _cached_model, _cached_metadata
+    global _cached_model, _cached_metadata, _cached_player_snapshots
     _cached_model = None
     _cached_metadata = None
+    _cached_player_snapshots = None
 
 
 def predict_from_features(features: dict) -> dict:
@@ -76,4 +108,70 @@ def predict_from_features(features: dict) -> dict:
         "confidence": max(team_a_prob, team_b_prob),
         "model_version": metadata["model_version"],
         "prediction_point": metadata["prediction_point"],
+    }
+
+
+def predict_lineup(
+    team1: str,
+    team2: str,
+    team1_players: list[str],
+    team2_players: list[str],
+) -> dict:
+    """Predict match winner from two teams and their confirmed playing XIs."""
+    if not team1 or not team2 or team1 == team2:
+        raise ValueError("team1 and team2 must be two distinct non-empty team names.")
+    if not team1_players or not team2_players:
+        raise ValueError("Both team1_players and team2_players must be non-empty.")
+
+    _, metadata = load_v2_artifacts()
+    snapshots = load_latest_player_snapshots()
+    base_cols = [c[len("diff_mean_"):] for c in metadata["feature_columns"]]
+
+    # Match training convention: team_a is alphabetically first
+    team_a, team_b = sorted([team1, team2])
+    players_by_team = {team1: team1_players, team2: team2_players}
+
+    unknown_players = []
+
+    def _team_mean(players: list[str]) -> dict[str, float]:
+        vectors = []
+        for p in players:
+            if p in snapshots:
+                vectors.append([snapshots[p][col] for col in base_cols])
+            else:
+                unknown_players.append(p)
+                vectors.append([0.0] * len(base_cols))
+        means = np.mean(vectors, axis=0)
+        return dict(zip(base_cols, means))
+
+    mean_a = _team_mean(players_by_team[team_a])
+    mean_b = _team_mean(players_by_team[team_b])
+
+    diff_features = {
+        f"diff_mean_{col}": float(mean_a[col] - mean_b[col])
+        for col in base_cols
+    }
+
+    raw = predict_from_features(diff_features)
+
+    # Map alphabetical (team_a, team_b) probabilities back to caller's (team1, team2)
+    if team1 == team_a:
+        team1_prob = raw["team_a_win_probability"]
+        team2_prob = raw["team_b_win_probability"]
+    else:
+        team1_prob = raw["team_b_win_probability"]
+        team2_prob = raw["team_a_win_probability"]
+
+    predicted_winner = team1 if team1_prob >= team2_prob else team2
+
+    return {
+        "team1": team1,
+        "team2": team2,
+        "team1_win_probability": team1_prob,
+        "team2_win_probability": team2_prob,
+        "predicted_winner": predicted_winner,
+        "confidence": max(team1_prob, team2_prob),
+        "model_version": raw["model_version"],
+        "prediction_point": raw["prediction_point"],
+        "unknown_players": sorted(set(unknown_players)),
     }
