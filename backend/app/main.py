@@ -1,4 +1,4 @@
-from fastapi import FastAPI
+﻿from fastapi import FastAPI
 
 from app.api.auth_routes import router as auth_router
 from app.api.team_routes import router as team_router
@@ -89,6 +89,8 @@ from app.api.ml_prediction_routes import (
 from app.api.ml_prediction_v2_routes import (
     router as ml_prediction_v2_router,
 )
+from app.api.intelligence_v2_routes import router as intelligence_v2_router
+from app.api.assistant_v2_routes import router as assistant_v2_router
 from app.api.score_prediction_routes import (
     router as score_prediction_router,
 )
@@ -159,7 +161,9 @@ app.include_router(venue_analysis_router)
 app.include_router(head_to_head_router)
 app.include_router(match_prediction_v2_router)      
 app.include_router(ml_prediction_router)     
-app.include_router(ml_prediction_v2_router)  
+app.include_router(ml_prediction_v2_router)
+app.include_router(intelligence_v2_router)
+app.include_router(assistant_v2_router)  
 app.include_router(score_prediction_router) 
 app.include_router(player_performance_router)   
 app.include_router(run_rate_router) 
@@ -185,3 +189,4 @@ def root():
         "version": "1.0.0",
         "docs": "/docs",
     }
+
