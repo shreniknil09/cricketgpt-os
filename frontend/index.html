@@ -1,0 +1,323 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CricketGPT OS — Intelligence Dashboard</title>
+  <style>
+    :root {
+      --bg: #0b1220;
+      --card: #131c31;
+      --border: #23304d;
+      --text: #e6edf7;
+      --muted: #93a4c3;
+      --accent: #38bdf8;
+      --green: #22c55e;
+      --amber: #f59e0b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    header {
+      padding: 18px 28px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    header h1 { margin: 0; font-size: 20px; }
+    .badge {
+      background: rgba(56, 189, 248, 0.14);
+      color: var(--accent);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+    }
+    main { max-width: 1120px; margin: 24px auto; padding: 0 20px; }
+    .tabs { display: flex; gap: 8px; margin-bottom: 18px; flex-wrap: wrap; }
+    .tab-btn {
+      background: var(--card);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      padding: 9px 16px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-weight: 600;
+    }
+    .tab-btn.active { background: var(--accent); color: #06101f; border-color: var(--accent); }
+    .panel { display: none; }
+    .panel.active { display: block; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px;
+      margin-bottom: 16px;
+    }
+    label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+    select, input, textarea {
+      width: 100%;
+      background: #0b1220;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 9px 11px;
+      margin-bottom: 12px;
+      font-size: 14px;
+    }
+    button.primary {
+      background: var(--accent);
+      color: #06101f;
+      border: none;
+      padding: 10px 18px;
+      border-radius: 8px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .prob-bar {
+      height: 18px;
+      border-radius: 999px;
+      overflow: hidden;
+      background: #1f2b47;
+      display: flex;
+      margin: 10px 0;
+    }
+    .prob-a { background: var(--green); transition: width 0.3s; }
+    .prob-b { background: var(--amber); transition: width 0.3s; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 600; }
+    .error { color: #f87171; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>CricketGPT OS</h1>
+      <div style="font-size: 13px; color: var(--muted);">AI-Powered Cricket Intelligence Platform</div>
+    </div>
+    <span class="badge" id="modelBadge">Loading model info...</span>
+  </header>
+
+  <main>
+    <div class="tabs">
+      <button class="tab-btn active" onclick="showTab('predict', this)">Match Predictor</button>
+      <button class="tab-btn" onclick="showTab('players', this)">Player Comparison</button>
+      <button class="tab-btn" onclick="showTab('teams', this)">Team Head-to-Head</button>
+      <button class="tab-btn" onclick="showTab('assistant', this)">AI Assistant</button>
+    </div>
+
+    <section id="tab-predict" class="panel active">
+      <div class="grid">
+        <div class="card">
+          <label>Team 1</label>
+          <select id="team1Select"></select>
+          <label>Team 1 Playing XI (comma-separated Cricsheet names)</label>
+          <textarea id="team1Players" rows="3">MS Dhoni, RA Jadeja, RD Gaikwad</textarea>
+        </div>
+        <div class="card">
+          <label>Team 2</label>
+          <select id="team2Select"></select>
+          <label>Team 2 Playing XI (comma-separated Cricsheet names)</label>
+          <textarea id="team2Players" rows="3">RG Sharma, JJ Bumrah, SA Yadav</textarea>
+        </div>
+      </div>
+      <button class="primary" onclick="runPrediction()">Predict & Explain</button>
+      <div id="predictError" class="error" style="margin-top: 10px;"></div>
+      <div id="predictResult" class="card" style="display:none; margin-top: 16px;"></div>
+    </section>
+
+    <section id="tab-players" class="panel">
+      <div class="card">
+        <div class="grid">
+          <div>
+            <label>Player 1</label>
+            <input id="p1Input" list="playerSuggestions" value="MS Dhoni" oninput="searchPlayers(this.value)" />
+          </div>
+          <div>
+            <label>Player 2</label>
+            <input id="p2Input" list="playerSuggestions" value="RG Sharma" oninput="searchPlayers(this.value)" />
+          </div>
+        </div>
+        <datalist id="playerSuggestions"></datalist>
+        <button class="primary" onclick="runPlayerCompare()">Compare Players</button>
+        <div id="playerError" class="error" style="margin-top: 10px;"></div>
+      </div>
+      <div id="playerResult" class="card" style="display:none;"></div>
+    </section>
+
+    <section id="tab-teams" class="panel">
+      <div class="card">
+        <div class="grid">
+          <div><label>Team 1</label><select id="h2hTeam1"></select></div>
+          <div><label>Team 2</label><select id="h2hTeam2"></select></div>
+        </div>
+        <button class="primary" onclick="runTeamCompare()">Compare Teams</button>
+        <div id="teamError" class="error" style="margin-top: 10px;"></div>
+      </div>
+      <div id="teamResult" class="card" style="display:none;"></div>
+    </section>
+
+    <section id="tab-assistant" class="panel">
+      <div class="card">
+        <label>Ask a Cricket Question (grounded in verified Cricsheet data & v2.0.0 metrics)</label>
+        <input id="assistantInput" value="What is the CSK vs MI record?" />
+        <button class="primary" onclick="askAssistant()">Ask CricketGPT</button>
+        <div id="assistantError" class="error" style="margin-top: 10px;"></div>
+      </div>
+      <div id="assistantResult" class="card" style="display:none;"></div>
+    </section>
+  </main>
+
+  <script>
+    function showTab(name, btn) {
+      document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      document.getElementById('tab-' + name).classList.add('active');
+      btn.classList.add('active');
+    }
+
+    async function init() {
+      const infoRes = await fetch('/ml-prediction-v2/model-info');
+      if (infoRes.ok) {
+        const info = await infoRes.json();
+        document.getElementById('modelBadge').textContent =
+          `Model ${info.model_version} · ${info.prediction_point} · ${info.training_matches} matches`;
+      }
+      const teamsRes = await fetch('/intelligence-v2/teams');
+      if (teamsRes.ok) {
+        const { teams } = await teamsRes.json();
+        ['team1Select', 'team2Select', 'h2hTeam1', 'h2hTeam2'].forEach((id, idx) => {
+          const sel = document.getElementById(id);
+          sel.innerHTML = teams.map(t => `<option value="${t}">${t}</option>`).join('');
+          if (idx % 2 === 1 && teams.length > 1) sel.selectedIndex = 1;
+        });
+      }
+    }
+
+    async function searchPlayers(q) {
+      if (q.length < 2) return;
+      const res = await fetch('/intelligence-v2/players?q=' + encodeURIComponent(q) + '&limit=20');
+      if (!res.ok) return;
+      const { players } = await res.json();
+      document.getElementById('playerSuggestions').innerHTML =
+        players.map(p => `<option value="${p}"></option>`).join('');
+    }
+
+    async function runPrediction() {
+      const errEl = document.getElementById('predictError');
+      const resEl = document.getElementById('predictResult');
+      errEl.textContent = '';
+      const payload = {
+        team1: document.getElementById('team1Select').value,
+        team2: document.getElementById('team2Select').value,
+        team1_players: document.getElementById('team1Players').value.split(',').map(s => s.trim()).filter(Boolean),
+        team2_players: document.getElementById('team2Players').value.split(',').map(s => s.trim()).filter(Boolean),
+      };
+      const res = await fetch('/intelligence-v2/explain-lineup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) { errEl.textContent = data.detail || 'Prediction failed'; return; }
+      resEl.style.display = 'block';
+      resEl.innerHTML = `
+        <h3 style="margin-top:0;">Predicted Winner: ${data.predicted_winner} (${data.confidence}% confidence)</h3>
+        <div style="display:flex; justify-content:space-between; font-size:14px;">
+          <span>${data.team1}: <strong>${data.team1_win_probability}%</strong></span>
+          <span>${data.team2}: <strong>${data.team2_win_probability}%</strong></span>
+        </div>
+        <div class="prob-bar">
+          <div class="prob-a" style="width:${data.team1_win_probability}%"></div>
+          <div class="prob-b" style="width:${data.team2_win_probability}%"></div>
+        </div>
+        ${data.unknown_players.length ? `<p style="color:var(--amber); font-size:13px;">Players with no prior history (defaulted to 0): ${data.unknown_players.join(', ')}</p>` : ''}
+        <h4>Top 5 Model Drivers</h4>
+        <table>
+          <tr><th>Feature</th><th>${data.team1}</th><th>${data.team2}</th><th>Favors</th><th>Impact</th></tr>
+          ${data.top_drivers.map(d => `
+            <tr>
+              <td>${d.feature}</td>
+              <td>${d.team1_mean}</td>
+              <td>${d.team2_mean}</td>
+              <td>${d.favored_team}</td>
+              <td>+${d.impact_pct_points}%</td>
+            </tr>`).join('')}
+        </table>
+      `;
+    }
+
+    async function runPlayerCompare() {
+      const errEl = document.getElementById('playerError');
+      const resEl = document.getElementById('playerResult');
+      errEl.textContent = '';
+      const p1 = document.getElementById('p1Input').value.trim();
+      const p2 = document.getElementById('p2Input').value.trim();
+      const res = await fetch(`/intelligence-v2/compare-players?player1=${encodeURIComponent(p1)}&player2=${encodeURIComponent(p2)}`);
+      const data = await res.json();
+      if (!res.ok) { errEl.textContent = data.detail || 'Comparison failed'; return; }
+      resEl.style.display = 'block';
+      resEl.innerHTML = `
+        <h3 style="margin-top:0;">${data.player1} vs ${data.player2}</h3>
+        <table>
+          <tr><th>Metric</th><th>${data.player1}</th><th>${data.player2}</th><th>Diff</th></tr>
+          ${data.comparison.map(r => `
+            <tr><td>${r.metric}</td><td>${r.player1_value}</td><td>${r.player2_value}</td><td>${r.difference}</td></tr>`).join('')}
+        </table>
+      `;
+    }
+
+    async function runTeamCompare() {
+      const errEl = document.getElementById('teamError');
+      const resEl = document.getElementById('teamResult');
+      errEl.textContent = '';
+      const t1 = document.getElementById('h2hTeam1').value;
+      const t2 = document.getElementById('h2hTeam2').value;
+      const res = await fetch(`/intelligence-v2/compare-teams?team1=${encodeURIComponent(t1)}&team2=${encodeURIComponent(t2)}`);
+      const data = await res.json();
+      if (!res.ok) { errEl.textContent = data.detail || 'Comparison failed'; return; }
+      resEl.style.display = 'block';
+      resEl.innerHTML = `
+        <h3 style="margin-top:0;">${data.team1} vs ${data.team2} (${data.matches_played} matches)</h3>
+        <p>${data.team1}: <strong>${data.team1_wins} wins</strong> (${data.team1_win_rate}%) · ${data.team2}: <strong>${data.team2_wins} wins</strong> (${data.team2_win_rate}%)</p>
+        <h4>Recent Meetings</h4>
+        <table>
+          <tr><th>Date</th><th>Match ID</th><th>Winner</th></tr>
+          ${data.recent_meetings.map(m => `<tr><td>${m.match_date}</td><td>${m.match_id}</td><td>${m.winner}</td></tr>`).join('')}
+        </table>
+      `;
+    }
+
+    async function askAssistant() {
+      const errEl = document.getElementById('assistantError');
+      const resEl = document.getElementById('assistantResult');
+      errEl.textContent = '';
+      const question = document.getElementById('assistantInput').value.trim();
+      const res = await fetch('/assistant-v2/ask', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ question }),
+      });
+      const data = await res.json();
+      if (!res.ok) { errEl.textContent = data.detail || 'Assistant error'; return; }
+      resEl.style.display = 'block';
+      resEl.innerHTML = `
+        <p style="margin-top:0;"><strong>Answer (${data.intent}):</strong> ${data.answer}</p>
+        <p style="font-size:12px; color:var(--muted); margin-bottom:0;">${data.grounding_note}</p>
+      `;
+    }
+
+    init();
+  </script>
+</body>
+</html>

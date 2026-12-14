@@ -1,4 +1,6 @@
-﻿from fastapi import FastAPI
+﻿from pathlib import Path
+from fastapi import FastAPI
+from fastapi.responses import FileResponse
 
 from app.api.auth_routes import router as auth_router
 from app.api.team_routes import router as team_router
@@ -189,4 +191,11 @@ def root():
         "version": "1.0.0",
         "docs": "/docs",
     }
+
+
+FRONTEND_INDEX = Path(__file__).resolve().parent.parent.parent / "frontend" / "index.html"
+
+@app.get("/dashboard", include_in_schema=False)
+def serve_dashboard():
+    return FileResponse(FRONTEND_INDEX)
 
